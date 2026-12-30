@@ -62,9 +62,10 @@ dialog video{max-height:70vh;object-fit:contain}
 <div class="row"><button data-k="u">Undo last</button></div>
 <div class="row" id="range"><button class="on">Today</button><button>All time</button></div>
 <div id="stats"></div>
-<h2>Pitch replays</h2>
+<h2>Pitch history</h2>
 <div class="row"><select id="filter"><option value="">All angles</option><option value="star">★ Great pitches</option></select></div>
 <ul id="list"></ul>
+<div class="row"><button id="wipe" style="background:var(--b)">Delete all data</button></div>
 <dialog id="dlg">
   <video id="replay" loop playsinline controls></video>
   <div class="row"><button data-rate="0.125">⅛ speed</button><button data-rate="0.25">¼ speed</button><button data-rate="1">Full</button><button id="close">Close</button></div>
@@ -173,13 +174,25 @@ function render(){
     return `<div class="card ${p===pitcher?'active':''}"><div class="donut" style="background:${ring}"><span class="big">${pct}%</span></div>
     <div><div class="big">${names[p]}</div>${total} pitches: ${st} strikes, ${total-st} balls<br>${run} strikes in a row<br>${mine.filter(e=>e.star).length} ★ great pitches</div></div>`}).join('');
   const f=$('filter').value;
-  $('list').innerHTML=events.filter(e=>clips.has(e.id)&&(!f||(f==='star'?e.star:e.a===f))).reverse().slice(0,30).map(e=>
-    `<li><span><b style="color:${colors[e.type]}">${labels[e.type]}</b> ${names[e.p]}${e.star?' ★':''}<br>${e.a||''}, ${new Date(e.id).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</span><button data-play="${e.id}">Replay</button><button data-save="${e.id}">Save</button></li>`).join('')
-    ||'<li>No replays yet. Start the camera, then call a strike or ball after each pitch.</li>';
+  $('list').innerHTML=events.filter(e=>labels[e.type]&&(!f||(f==='star'?e.star:e.a===f))).reverse().slice(0,30).map(e=>
+    `<li><span><b style="color:${colors[e.type]}">${labels[e.type]}</b> ${names[e.p]}${e.star?' ★':''}<br>${e.a||''}, ${new Date(e.id).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</span>${clips.has(e.id)?`<button data-play="${e.id}">Replay</button><button data-save="${e.id}">Save</button>`:''}<button data-del="${e.id}">Delete</button></li>`).join('')
+    ||'<li>No pitches yet. Start the camera, then call a strike or ball after each pitch.</li>';
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const d=b.dataset;
+  if(d.del||b.id==='wipe'){
+    if(!d.sure){
+      const was=b.textContent;d.sure=1;b.textContent='Sure?';
+      setTimeout(()=>{delete d.sure;b.textContent=was},3000);
+    }else if(d.del){
+      events=events.filter(x=>x.id!==+d.del);clips.delete(+d.del);if(db)store().delete(+d.del);
+      save('pb-events',events);render();
+    }else{
+      events=[];clips.clear();if(db)store().clear();
+      save('pb-events',events);delete d.sure;b.textContent='Delete all data';render();
+    }
+  }
   if(d.k)act(d.k);
   if(d.angle)setAngle(+d.angle);
   if(d.play){const v=$('replay');v.src=URL.createObjectURL(clips.get(+d.play));$('dlg').showModal();v.playbackRate=.25;v.play()}
