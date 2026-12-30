@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pitch Box Training</title>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Barlow:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#07241c;--panel:#0e3a2c;--chalk:#f4f8ee;--ball:#d9f736;--s:#24c48e;--b:#f0525f;--r:#ffd23f;--i:#fff}
+*{box-sizing:border-box;margin:0}
+body{background:repeating-linear-gradient(90deg,#ffffff06 0 60px,transparent 60px 120px),var(--bg);color:var(--chalk);font:500 16px Barlow,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 24px);max-width:640px;margin:auto}
+h1,h2,.big,button,a.btn{font-family:'Big Shoulders Display',Impact,sans-serif;font-weight:900}
+h1{font-size:44px;line-height:1;text-transform:uppercase;font-style:italic;color:var(--ball)}
+h2{font-size:28px;margin:22px 0 8px}
+button,a.btn{border:0;border-radius:8px;padding:12px;font-size:20px;background:var(--panel);color:var(--chalk);cursor:pointer;text-decoration:none;text-align:center}
+button.on{background:var(--ball);color:var(--bg)}
+.row{display:flex;gap:8px;margin-top:10px}.row>*{flex:1}
+.view{position:relative;margin-top:10px;aspect-ratio:3/4;max-height:58vh;width:100%;background:#000;border:4px solid var(--chalk);border-radius:14px;overflow:hidden}
+video{width:100%;height:100%;object-fit:cover}
+#hint{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px}
+#rec{position:absolute;top:10px;left:10px;background:var(--b);padding:2px 10px;border-radius:20px;font-weight:700}
+#call{position:absolute;inset:0;display:grid;place-items:center;font-size:92px;font-style:italic;text-shadow:5px 5px 0 #000;opacity:0;pointer-events:none}
+#call.go{animation:pop 1.1s ease-out}
+@keyframes pop{0%{opacity:0;transform:scale(3) rotate(-12deg)}20%,75%{opacity:1;transform:scale(1) rotate(-6deg)}100%{opacity:0}}
+.pad{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.pad button{color:#07241c;font-size:28px;padding:16px}
+.pad button:active{transform:scale(.95)}
+.card{background:var(--panel);border-radius:14px;padding:14px;margin-top:10px;display:grid;grid-template-columns:110px 1fr;gap:14px;align-items:center}
+.card.active{outline:3px solid var(--ball)}
+.donut{width:110px;height:110px;border-radius:50%;display:grid;place-items:center;transition:.3s}
+.donut span{width:80px;height:80px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-size:30px}
+.card .big{font-size:30px}
+li{list-style:none;display:flex;gap:8px;align-items:center;margin-top:6px}
+li span{flex:1}li button,li a.btn{padding:6px 12px;font-size:17px}
+ul{padding:0}
+select{font:700 17px Barlow,sans-serif;padding:10px;border-radius:8px;background:var(--panel);color:var(--chalk);border:0}
+#angles button{flex:1 0 40%;font-size:18px;padding:9px}
+dialog{width:96vw;max-width:600px;background:#000;border:0;border-radius:12px;padding:8px;color:#fff;margin:auto}
+dialog video{max-height:70vh;object-fit:contain}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){#call.go{animation-timing-function:steps(1)}}
+</style>
+</head>
+<body>
+<h1>Pitch Box 🥎</h1>
+<div class="row" id="who"><button data-k="1">Wilbur</button><button data-k="2">Remy</button></div>
+<h2 style="margin:12px 0 0;font-size:20px">Camera position</h2>
+<div class="row" id="angles" style="flex-wrap:wrap"></div>
+<div class="view">
+  <video id="live" autoplay muted playsinline></video>
+  <div id="hint">Tap “Start camera”, or hold the black button on the box.</div>
+  <div id="rec" hidden>● Recording</div>
+  <div id="call" class="big"></div>
+</div>
+<div class="row"><button id="cam">Start camera</button><button id="auto">Auto-save on</button></div>
+<div class="pad">
+  <button data-k="s" style="background:var(--s)">Strike</button>
+  <button data-k="b" style="background:var(--b)">Ball</button>
+  <button data-k="r" style="background:var(--r)">Next angle</button>
+  <button data-k="i" style="background:var(--i)">★ Great pitch</button>
+</div>
+<div class="row"><button data-k="u">Undo last</button></div>
+<div class="row" id="range"><button class="on">Today</button><button>All time</button></div>
+<div id="stats"></div>
+<h2>Pitch replays</h2>
+<div class="row"><select id="filter"><option value="">All angles</option><option value="star">★ Great pitches</option></select></div>
+<ul id="list"></ul>
+<dialog id="dlg">
+  <video id="replay" loop playsinline controls></video>
+  <div class="row"><button data-rate="0.125">⅛ speed</button><button data-rate="0.25">¼ speed</button><button data-rate="1">Full</button><button id="close">Close</button></div>
+</dialog>
+<script>
+const $=id=>document.getElementById(id), names={1:'Wilbur',2:'Remy'};
+const labels={s:'Strike',b:'Ball'}, colors={s:'var(--s)',b:'var(--b)'};
+const angles=['Behind pitcher','In front','Throwing-arm side','Glove side'];
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let events=load('pb-events',[]), pitcher=load('pb-pitcher',1), auto=load('pb-auto',true), allTime=false, angle=load('pb-angle',0);
+let stream=null, slots=[], timer, db;
+const clips=new Map();
+
+const req=indexedDB.open('pitchbox',1);
+req.onupgradeneeded=()=>req.result.createObjectStore('clips');
+req.onsuccess=()=>{db=req.result;
+  db.transaction('clips').objectStore('clips').openCursor().onsuccess=e=>{const c=e.target.result;if(c){clips.set(c.key,c.value);c.continue()}else render()}};
+const store=()=>db.transaction('clips','readwrite').objectStore('clips');
+
+function newSlot(){
+  const type=['video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:5e6});
+  const slot={rec,parts:[],born:Date.now(),type};
+  rec.ondataavailable=e=>slot.parts.push(e.data);
+  rec.start();
+  return slot;
+}
+async function camera(){
+  if(stream){
+    clearInterval(timer);slots.forEach(s=>s.rec.stop());slots=[];
+    stream.getTracks().forEach(t=>t.stop());stream=null;
+  }else{
+    try{
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},frameRate:{ideal:60}}});
+      $('live').srcObject=stream;
+      slots=[newSlot()];
+      // two staggered recorders, so there is always footage from before the button press
+      timer=setInterval(()=>{
+        if(slots.length<2){if(Date.now()-slots[0].born>5000)slots.push(newSlot());return}
+        const [a,b]=[...slots].sort((x,y)=>x.born-y.born);
+        if(Date.now()-a.born>12000&&Date.now()-b.born>5000){a.rec.stop();slots[slots.indexOf(a)]=newSlot()}
+      },500);
+      navigator.wakeLock?.request('screen').catch(()=>{});
+    }catch{$('hint').textContent='Camera blocked. Allow camera access for this site, then tap Start camera.'}
+  }
+  $('cam').textContent=stream?'Stop camera':'Start camera';
+  $('hint').hidden=!!stream;$('rec').hidden=!stream;
+}
+
+const fileName=(ev,blob)=>`${names[ev.p]}-${labels[ev.type]}-${(ev.a||'').replace(/ /g,'-')}-${new Date(ev.id).toISOString().slice(0,19).replace(/:/g,'-')}.${blob.type.includes('mp4')?'mp4':'webm'}`;
+function download(ev,blob){
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fileName(ev,blob);a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+function clip(ev){
+  if(!stream)return;
+  setTimeout(()=>{
+    if(!stream)return;
+    const s=[...slots].sort((x,y)=>x.born-y.born)[0];
+    s.rec.onstop=()=>{
+      if(!events.includes(ev))return;
+      const blob=new Blob(s.parts,{type:s.type});
+      clips.set(ev.id,blob);if(db)store().put(blob,ev.id);
+      if(auto)download(ev,blob);
+      render();
+    };
+    s.rec.stop();slots[slots.indexOf(s)]=newSlot();
+  },700);
+}
+function flash(text,color){
+  const c=$('call');c.textContent=text;c.style.color=color;
+  c.classList.remove('go');void c.offsetWidth;c.classList.add('go');
+  navigator.vibrate?.(60);
+}
+function act(k){
+  if(k==='1'||k==='2'){pitcher=+k;save('pb-pitcher',pitcher);flash(names[k],'var(--ball)')}
+  else if(k==='c')return camera();
+  else if(k==='r')setAngle((angle+1)%angles.length);
+  else if(k==='i'){
+    const ev=events.filter(e=>labels[e.type]&&e.p===pitcher).pop();if(!ev)return;
+    ev.star=!ev.star;flash(ev.star?'★ Great':'Unstarred','var(--r)');
+  }
+  else if(k==='u'){
+    const ev=events.pop();if(!ev)return;
+    clips.delete(ev.id);if(db)store().delete(ev.id);flash('Undone','#fff');
+  }else if(labels[k]){
+    const ev={id:Date.now(),p:pitcher,type:k,a:angles[angle]};events.push(ev);
+    flash(labels[k]+'!',colors[k]);
+    clip(ev);
+  }else return;
+  save('pb-events',events);render();
+}
+function setAngle(n){angle=n;save('pb-angle',n);flash(angles[n],'#fff');render()}
+function render(){
+  $('angles').innerHTML=angles.map((a,i)=>`<button data-angle="${i}" class="${i===angle?'on':''}">${a}</button>`).join('');
+  document.querySelectorAll('#who button').forEach(b=>b.className=+b.dataset.k===pitcher?'on':'');
+  $('auto').textContent='Auto-save '+(auto?'on':'off');
+  const today=new Date().toDateString();
+  const shown=events.filter(e=>allTime||new Date(e.id).toDateString()===today);
+  $('stats').innerHTML=[1,2].map(p=>{
+    const mine=shown.filter(e=>e.p===p&&labels[e.type]);
+    const st=mine.filter(e=>e.type==='s').length,total=mine.length,pct=total?Math.round(100*st/total):0;
+    const ring=total?`conic-gradient(var(--s) ${pct}%,var(--b) 0)`:'#ffffff22';
+    let run=0;for(let i=total-1;i>=0&&mine[i].type==='s';i--)run++;
+    return `<div class="card ${p===pitcher?'active':''}"><div class="donut" style="background:${ring}"><span class="big">${pct}%</span></div>
+    <div><div class="big">${names[p]}</div>${total} pitches: ${st} strikes, ${total-st} balls<br>${run} strikes in a row<br>${mine.filter(e=>e.star).length} ★ great pitches</div></div>`}).join('');
+  const f=$('filter').value;
+  $('list').innerHTML=events.filter(e=>clips.has(e.id)&&(!f||(f==='star'?e.star:e.a===f))).reverse().slice(0,30).map(e=>
+    `<li><span><b style="color:${colors[e.type]}">${labels[e.type]}</b> ${names[e.p]}${e.star?' ★':''}<br>${e.a||''}, ${new Date(e.id).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</span><button data-play="${e.id}">Replay</button><button data-save="${e.id}">Save</button></li>`).join('')
+    ||'<li>No replays yet. Start the camera, then call a strike or ball after each pitch.</li>';
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const d=b.dataset;
+  if(d.k)act(d.k);
+  if(d.angle)setAngle(+d.angle);
+  if(d.play){const v=$('replay');v.src=URL.createObjectURL(clips.get(+d.play));$('dlg').showModal();v.playbackRate=.25;v.play()}
+  if(d.save){const ev=events.find(x=>x.id===+d.save);download(ev,clips.get(ev.id))}
+  if(d.rate)$('replay').playbackRate=+d.rate;
+  b.blur();
+});
+document.addEventListener('keydown',e=>{if(!e.repeat)act(e.key.toLowerCase())});
+$('cam').onclick=camera;
+$('auto').onclick=()=>{auto=!auto;save('pb-auto',auto);render()};
+$('close').onclick=()=>$('dlg').close();
+$('dlg').onclose=()=>$('replay').pause();
+[...$('range').children].forEach((b,i)=>b.onclick=()=>{allTime=i===1;[...$('range').children].forEach(x=>x.className=x===b?'on':'');render()});
+angles.forEach(a=>$('filter').add(new Option(a,a)));
+$('filter').onchange=render;
+render();
+</script>
+</body>
+</html>
